@@ -1,0 +1,11 @@
+.local
+.env
+.env.*
+.git
+app/config.local.php
+*.doc
+*.docx
+*.pdf
+docker-compose.yml
+Dockerfile
+.dockerignore

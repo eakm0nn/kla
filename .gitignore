@@ -1,0 +1,8 @@
+/.local/
+/app/config.local.php
+/.env
+
+# เอกสารแบบเสนอโครงงาน (มีชื่อผู้จัดทำและครู) ไม่อัปขึ้น repo
+*.doc
+*.docx
+*.pdf
