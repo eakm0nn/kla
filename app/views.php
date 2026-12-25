@@ -31,6 +31,7 @@ const ICONS = [
     'plus' => '<path d="M12 5v14M5 12h14"/>',
     'qr' => '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
     'refresh' => '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+    'download' => '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
     'search' => '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     'shield' => '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
     'slash-circle' => '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
@@ -113,8 +114,8 @@ function layout_start(string $title, array $settings, ?array $user, string $page
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#1f5c45">
         <title><?= h($title) ?> · <?= BRAND ?></title>
-        <link rel="stylesheet" href="assets/site.css?v=12">
-        <script src="assets/site.js?v=12" defer></script>
+        <link rel="stylesheet" href="assets/site.css?v=13">
+        <script src="assets/site.js?v=13" defer></script>
     </head>
     <body class="<?= $adminPage ? 'admin-body' : ($accountPage ? 'account-body' : 'public-body') ?>">
         <a class="skip-link" href="#content">ข้ามไปเนื้อหา</a>

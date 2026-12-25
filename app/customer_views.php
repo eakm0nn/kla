@@ -7,14 +7,14 @@ function long_date(string $date): string
     return thai_weekday($date) . ' ' . thai_date($date);
 }
 
-function store_card(array $settings, bool $compact = false): void
+function store_card(array $settings, bool $compact = false, bool $withName = true): void
 {
     ?>
-    <article class="store-card <?= $compact ? 'compact' : '' ?>" id="about">
+    <article class="store-card <?= $compact ? 'compact' : '' ?><?= $withName ? '' : ' facts-only' ?>" id="about"<?= $withName ? '' : ' aria-label="ข้อมูลร้าน"' ?>>
         <span class="store-photo" aria-hidden="true"></span>
         <div class="store-body">
-            <h2><?= h($settings['restaurant_name']) ?></h2>
-            <?php if (!$compact && $settings['restaurant_info'] !== ''): ?><p class="muted"><?= h($settings['restaurant_info']) ?></p><?php endif; ?>
+            <?php if ($withName): ?><h2><?= h($settings['restaurant_name']) ?></h2><?php endif; ?>
+            <?php if ($withName && !$compact && $settings['restaurant_info'] !== ''): ?><p class="muted"><?= h($settings['restaurant_info']) ?></p><?php endif; ?>
             <ul class="icon-list">
                 <?php if ($settings['address'] !== ''): ?><li><?= icon('pin') ?><?= h($settings['address']) ?></li><?php endif; ?>
                 <li><?= icon('clock') ?><?= h(opening_text($settings)) ?></li>
@@ -50,9 +50,9 @@ function home_page(PDO $db, array $settings): void
     ?>
     <section class="container home-grid">
         <div class="home-intro">
-            <h1>จองโต๊ะร้านอาหาร<br>ได้ง่าย ๆ กับ <?= BRAND ?></h1>
-            <p class="muted">ค้นหาโต๊ะว่าง เลือกวันและเวลา ยืนยันการจอง<?= $deposit > 0 ? ' พร้อมมัดจำออนไลน์' : '' ?> เป็นที่เรียบร้อย</p>
-            <?php store_card($settings); ?>
+            <h1><?= h($settings['restaurant_name']) ?></h1>
+            <p class="lead"><?= $settings['restaurant_info'] !== '' ? h($settings['restaurant_info']) : 'จองโต๊ะออนไลน์ เลือกวัน เวลา และจำนวนคน' ?></p>
+            <?php store_card($settings, false, false); ?>
         </div>
         <div class="home-main" id="availability">
             <div class="home-photo" aria-hidden="true"></div>
@@ -106,11 +106,10 @@ function home_page(PDO $db, array $settings): void
                             <?php else: ?>
                             <div class="table-card disabled">
                             <?php endif; ?>
-                                <span class="table-photo" aria-hidden="true"></span>
                                 <span class="table-card-body">
                                     <span><strong><?= h($table['name']) ?></strong>
-                                        <small><?= icon('users') ?>สูงสุด <?= (int) $table['seats'] ?> คน</small></span>
-                                    <?php if ($paymentReady): ?><span class="status confirmed">ว่าง</span><?php else: ?><span class="status none">ยังไม่เปิด</span><?php endif; ?>
+                                        <small><?= icon('users') ?>นั่งได้ <?= (int) $table['seats'] ?> คน</small></span>
+                                    <?php if ($paymentReady): ?><span class="table-pick">เลือก</span><?php else: ?><span class="status none">ยังไม่เปิด</span><?php endif; ?>
                                 </span>
                             <?= $paymentReady ? '</a>' : '</div>' ?>
                         <?php endforeach; ?>
@@ -325,8 +324,57 @@ function booking_page(PDO $db, array $booking, bool $admin): void
     <section class="container section stack">
         <div class="page-title plain">
             <a class="icon-button ghost" href="<?= h(url('mine')) ?>" aria-label="กลับไปการจองของฉัน"><?= icon('arrow-left') ?></a>
-            <h1>รายละเอียดการจอง</h1>
+            <h1><?= $paying ? 'ชำระมัดจำเพื่อยืนยันการจอง' : 'รายละเอียดการจอง' ?></h1>
         </div>
+        <?php if ($paying): ?>
+            <section class="panel stack pay-panel" aria-labelledby="pay-heading">
+                <div class="pay-head">
+                    <div><h2 id="pay-heading">ชำระมัดจำ <?= h(money($booking['deposit'])) ?></h2>
+                        <p class="muted"><?= h(reservation_code($id)) ?> · <?= h(long_date($booking['starts_at'])) ?> <?= h(clock_time($booking['starts_at'])) ?> น. · <?= h($booking['table_name']) ?></p></div>
+                    <div class="deadline-box"><span><?= icon('clock') ?>เหลือเวลา</span>
+                        <strong data-countdown="<?= h(date('c', strtotime($booking['hold_until']))) ?>">--:--</strong>
+                        <small>ภายใน <?= h(clock_time($booking['hold_until'])) ?> น.</small></div>
+                </div>
+                <?php if ($latest && $latest['status'] === 'rejected'): ?>
+                    <div class="slip-rejected">
+                        <img src="<?= h(url('media', ['type' => 'slip', 'id' => $latest['id']])) ?>" alt="สลิปที่ส่งล่าสุด">
+                        <div><strong><?= icon('x') ?>สลิปไม่ผ่านการตรวจสอบ</strong>
+                            <p>เหตุผล: <?= h($latest['note']) ?></p>
+                            <small>ตรวจสอบเมื่อ <?= h(long_date($latest['reviewed_at'])) ?> เวลา <?= h(clock_time($latest['reviewed_at'])) ?> น.</small></div>
+                    </div>
+                <?php endif; ?>
+                <div class="pay-grid">
+                    <div class="qr-box"><span class="promptpay-tag">PromptPay</span>
+                        <img class="qr-code" src="<?= h(url('media', ['type' => 'qr', 'id' => $booking['qr_id']])) ?>" alt="QR PromptPay สำหรับชำระมัดจำ <?= h(money($booking['deposit'])) ?>">
+                        <a class="button outline small" href="<?= h(url('media', ['type' => 'qr', 'id' => $booking['qr_id']])) ?>" download="promptpay-<?= h(reservation_code($id)) ?>.png"><?= icon('download') ?>บันทึกรูป QR</a>
+                    </div>
+                    <div class="pay-side">
+                        <ol class="pay-steps">
+                            <li><strong>สแกน QR</strong> ด้วยแอปธนาคาร แล้วโอน <?= h(money($booking['deposit'])) ?></li>
+                            <li class="compact-only"><strong>จ่ายจากมือถือเครื่องนี้?</strong> กดบันทึกรูป QR แล้วเปิดแอปธนาคาร เลือกสแกน และเลือกรูปจากอัลบั้ม</li>
+                            <li><strong>อัปโหลดสลิป</strong> ด้านล่าง ร้านจะตรวจและยืนยันโต๊ะให้</li>
+                        </ol>
+                    </div>
+                </div>
+                <h3>โอนแล้ว? อัปโหลดสลิป</h3>
+                <p class="muted">ไฟล์ PNG, JPG หรือ WebP ไม่เกิน 4 MB</p>
+                <form method="post" enctype="multipart/form-data" class="slip-form">
+                    <?php csrf_field(); hidden('id', $id); ?>
+                    <label class="upload-drop">
+                        <img alt="" data-preview-target hidden>
+                        <span data-preview-empty><?= icon('upload') ?>เลือกไฟล์สลิป</span>
+                        <input type="file" name="proof" accept="image/png,image/jpeg,image/webp" required data-preview>
+                    </label>
+                    <div class="actions">
+                        <button class="button primary" name="action" value="slip"><?= icon('upload') ?><?= $latest ? 'อัปโหลดสลิปใหม่' : 'ส่งสลิป' ?></button>
+                        <?php if ($latest): ?>
+                            <a class="button outline" href="<?= h(url('media', ['type' => 'slip', 'id' => $latest['id']])) ?>" target="_blank" rel="noopener"><?= icon('eye') ?>ดูสลิปเดิม</a>
+                        <?php endif; ?>
+                    </div>
+                </form>
+            </section>
+        <?php endif; ?>
+        <?php if (!$paying): ?>
         <div class="detail-top">
             <?php store_card($settings, true); ?>
             <div class="status-card">
@@ -338,6 +386,7 @@ function booking_page(PDO $db, array $booking, bool $admin): void
                 <?php else: ?><?php status_badge($booking['payment_status'], PAYMENT_LABELS); ?><?php endif; ?></div>
             </div>
         </div>
+        <?php endif; ?>
         <dl class="info-strip">
             <div><dt><?= icon('list') ?>รหัสการจอง</dt><dd><?= h(reservation_code($id)) ?></dd></div>
             <div><dt><?= icon('calendar') ?>วันที่</dt><dd><?= h(long_date($booking['starts_at'])) ?></dd></div>
@@ -347,45 +396,7 @@ function booking_page(PDO $db, array $booking, bool $admin): void
         </dl>
         <div class="detail-grid">
             <div class="stack">
-                <?php if ($paying): ?>
-                    <section class="panel stack">
-                        <div><h2>ชำระมัดจำด้วย PromptPay</h2><p class="muted">สแกน QR เพื่อชำระมัดจำจำนวน <?= h(money($booking['deposit'])) ?></p></div>
-                        <div class="pay-grid">
-                            <div class="qr-box"><span class="promptpay-tag">PromptPay</span>
-                                <img class="qr-code" src="<?= h(url('media', ['type' => 'qr', 'id' => $booking['qr_id']])) ?>" alt="QR PromptPay สำหรับชำระมัดจำ"></div>
-                            <div class="pay-side">
-                                <div class="amount-box"><span>ยอดมัดจำที่ต้องชำระ</span><strong><?= h(money($booking['deposit'])) ?></strong></div>
-                                <div class="deadline-box"><span><?= icon('clock') ?>ชำระภายใน</span>
-                                    <strong data-countdown="<?= h(date('c', strtotime($booking['hold_until']))) ?>">--:--</strong>
-                                    <small>(ก่อน <?= h(clock_time($booking['hold_until'])) ?> น.)</small></div>
-                            </div>
-                        </div>
-                        <p class="notice success"><?= icon('info') ?><span>ชำระเงินแล้ว กรุณาอัปโหลดสลิปเพื่อยืนยันการชำระ รองรับไฟล์ภาพ PNG, JPG, WebP ขนาดไม่เกิน 4 MB</span></p>
-                        <h3>สลิปการชำระเงิน</h3>
-                        <?php if ($latest && $latest['status'] === 'rejected'): ?>
-                            <div class="slip-rejected">
-                                <img src="<?= h(url('media', ['type' => 'slip', 'id' => $latest['id']])) ?>" alt="สลิปที่ส่งล่าสุด">
-                                <div><strong><?= icon('x') ?>สลิปไม่ผ่านการตรวจสอบ</strong>
-                                    <p>เหตุผล: <?= h($latest['note']) ?></p>
-                                    <small>ตรวจสอบเมื่อ <?= h(long_date($latest['reviewed_at'])) ?> เวลา <?= h(clock_time($latest['reviewed_at'])) ?> น.</small></div>
-                            </div>
-                        <?php endif; ?>
-                        <form method="post" enctype="multipart/form-data" class="slip-form">
-                            <?php csrf_field(); hidden('id', $id); ?>
-                            <label class="upload-drop">
-                                <img alt="" data-preview-target hidden>
-                                <span data-preview-empty><?= icon('upload') ?>เลือกไฟล์สลิป</span>
-                                <input type="file" name="proof" accept="image/png,image/jpeg,image/webp" required data-preview>
-                            </label>
-                            <div class="actions">
-                                <button class="button primary" name="action" value="slip"><?= icon('upload') ?><?= $latest ? 'อัปโหลดสลิปใหม่' : 'ส่งสลิป' ?></button>
-                                <?php if ($latest): ?>
-                                    <a class="button outline" href="<?= h(url('media', ['type' => 'slip', 'id' => $latest['id']])) ?>" target="_blank" rel="noopener"><?= icon('eye') ?>ดูสลิปเดิม</a>
-                                <?php endif; ?>
-                            </div>
-                        </form>
-                    </section>
-                <?php else: ?>
+                <?php if (!$paying): ?>
                     <section class="panel stack">
                         <h2><?= $closed ? 'สถานะการจอง' : 'ความคืบหน้า' ?></h2>
                         <?php if ($closed): ?>
@@ -460,6 +471,7 @@ function booking_page(PDO $db, array $booking, bool $admin): void
                 </div>
             </div>
             <aside class="stack">
+                <?php if (!$paying && !$closed): ?>
                 <div class="summary-card">
                     <h2>สรุปการจอง</h2>
                     <dl class="summary-list">
@@ -469,6 +481,7 @@ function booking_page(PDO $db, array $booking, bool $admin): void
                     </dl>
                     <div class="summary-total"><span>ยอดมัดจำรวม</span><strong><?= h(money($booking['deposit'])) ?></strong></div>
                 </div>
+                <?php endif; ?>
                 <div class="panel stack">
                     <h3><?= icon('info') ?> นโยบายการยกเลิก</h3>
                     <ul class="bullet-list">

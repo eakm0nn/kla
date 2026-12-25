@@ -18,7 +18,6 @@ function queue_status(array $booking): void
 
 function daily_queue_page(PDO $db): void
 {
-    $settings = settings($db);
     $today = date('Y-m-d');
     $date = input($_GET, 'date', $today);
     $day = booking_date($date) ?? new DateTimeImmutable($today);
@@ -41,20 +40,17 @@ function daily_queue_page(PDO $db): void
     $pending = count($live) - ($counts['checked_in'] ?? 0) - ($counts['completed'] ?? 0) - ($counts['no_show'] ?? 0);
     ?>
     <div class="queue-layout">
-        <aside class="queue-banner">
-            <div class="queue-banner-copy">
-                <h1><?= $date === $today ? 'คิวจองวันนี้' : 'คิวจองรายวัน' ?></h1>
-                <p><?= h($settings['restaurant_name']) ?></p>
-                <p><?= icon('calendar') ?><?= h(long_date($date)) ?></p>
-            </div>
-            <dl class="queue-stats">
-                <div><dt><?= icon('calendar') ?>จองวันนี้</dt><dd><strong><?= count($live) ?></strong> รายการ</dd></div>
-                <div><dt><?= icon('check-circle') ?>เช็กอินแล้ว</dt><dd><strong><?= ($counts['checked_in'] ?? 0) + ($counts['completed'] ?? 0) ?></strong> รายการ</dd></div>
-                <div><dt><?= icon('users') ?>รอดำเนินการ</dt><dd><strong><?= max(0, $pending) ?></strong> รายการ</dd></div>
-            </dl>
-        </aside>
         <section class="panel stack queue-panel">
-            <h2 class="queue-heading">คิวจองและเช็กอิน <span class="muted">(<?= h(long_date($date)) ?>)</span></h2>
+            <div class="queue-head">
+                <div><h1 class="queue-heading"><?= $date === $today ? 'คิวจองวันนี้' : 'คิวจอง' ?></h1>
+                    <p class="muted"><?= h(long_date($date)) ?></p></div>
+                <dl class="queue-stats">
+                    <div><dt>จองทั้งหมด</dt><dd><?= count($live) ?></dd></div>
+                    <div class="<?= ($counts['review'] ?? 0) > 0 ? 'attention' : '' ?>"><dt>รอตรวจสลิป</dt><dd><?= $counts['review'] ?? 0 ?></dd></div>
+                    <div><dt>รอดำเนินการ</dt><dd><?= max(0, $pending) ?></dd></div>
+                    <div><dt>เช็กอินแล้ว</dt><dd><?= ($counts['checked_in'] ?? 0) + ($counts['completed'] ?? 0) ?></dd></div>
+                </dl>
+            </div>
             <form class="queue-toolbar" method="get">
                 <?php hidden('page', 'admin-today'); ?>
                 <div class="date-stepper">
@@ -87,7 +83,11 @@ function daily_queue_page(PDO $db): void
                                     <td><span class="with-icon"><?= icon('users') ?><?= (int) $booking['guest_count'] ?> คน</span></td>
                                     <td><?= h($booking['table_name']) ?></td>
                                     <td><?php queue_status($booking); ?></td>
-                                    <td><div class="actions nowrap"><?php visit_buttons($booking, ['queue_date' => $date, 'queue_query' => $query]); ?></div></td>
+                                    <td><div class="actions nowrap"><?php if (effective_status($booking) === 'review'): ?>
+                                        <a class="button primary small" href="<?= h(url('admin-booking', ['id' => $booking['id']])) ?>"><?= icon('eye') ?>ตรวจสลิป</a>
+                                    <?php elseif (effective_status($booking) === 'payment_due'): ?>
+                                        <span class="muted">รอลูกค้าโอน</span>
+                                    <?php else: visit_buttons($booking, ['queue_date' => $date, 'queue_query' => $query]); endif; ?></div></td>
                                     <td><a class="icon-button ghost" href="<?= h(url('admin-booking', ['id' => $booking['id']])) ?>" aria-label="รายละเอียด <?= h(reservation_code((int) $booking['id'])) ?>"><?= icon('chevron-right') ?></a></td>
                                 </tr>
                             <?php endforeach; ?>
