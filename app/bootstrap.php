@@ -42,7 +42,36 @@ function atomic(PDO $db, callable $operation): mixed
     }
 }
 
-final class UserError extends RuntimeException {}
+class UserError extends RuntimeException {}
+
+/** A form error that keeps what was typed and says which fields are wrong. */
+final class FormError extends UserError
+{
+    public function __construct(public readonly string $form, public readonly array $errors, public readonly array $values)
+    {
+        parent::__construct('กรุณาแก้ไขข้อมูลที่ไฮไลต์ไว้ (' . count($errors) . ' ช่อง)');
+    }
+}
+
+function form_feedback(string $form): array
+{
+    $feedback = $_SESSION['form_feedback'] ?? null;
+    if (($feedback['form'] ?? '') !== $form) {
+        return ['values' => null, 'errors' => []];
+    }
+    unset($_SESSION['form_feedback']);
+    return $feedback;
+}
+
+function field_invalid(array $errors, string $key): string
+{
+    return isset($errors[$key]) ? ' aria-invalid="true" aria-describedby="' . h($key) . '-error"' : '';
+}
+
+function field_error(array $errors, string $key): string
+{
+    return isset($errors[$key]) ? '<small class="field-error" id="' . h($key) . '-error">' . h($errors[$key]) . '</small>' : '';
+}
 
 function input(array $source, string $key, string $default = ''): string
 {
@@ -106,8 +135,7 @@ function require_user(?array $user, ?string $role = null): array
         redirect(url('login', ['next' => login_return('?' . http_build_query($_GET))]));
     }
     if ($role && $user['role'] !== $role) {
-        http_response_code(403);
-        exit('คุณไม่มีสิทธิ์เข้าถึงหน้านี้');
+        forbidden_page($user);
     }
     return $user;
 }

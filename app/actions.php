@@ -110,6 +110,12 @@ function handle_post(PDO $db, ?array $user): never
                 http_response_code(400);
                 exit('ไม่พบคำสั่ง');
         }
+    } catch (FormError $error) {
+        $_SESSION['form_feedback'] = ['form' => $error->form, 'values' => $error->values, 'errors' => $error->errors];
+        flash('error', $error->getMessage());
+        if ($error->form === 'table') {
+            $back = url('admin-tables', ['edit' => $id ?: 'new']);
+        }
     } catch (UserError $error) {
         flash('error', $error->getMessage());
     }
@@ -125,9 +131,21 @@ function update_table(PDO $db, int $id, bool $archive): void
     $name = input($_POST, 'name');
     $seats = integer($_POST, 'seats', 1, 20);
     $state = input($_POST, 'state');
-    if ($name === '' || mb_strlen($name) > 60 || !$seats || !in_array($state, ['active', 'offline'], true)) {
-        throw new UserError('กรุณากรอกชื่อโต๊ะ จำนวนที่นั่ง 1–20 ที่ และสถานะให้ครบ');
+    $values = ['name' => $name, 'seats' => input($_POST, 'seats'), 'state' => $state];
+    $errors = [];
+    if ($name === '' || mb_strlen($name) > 60) {
+        $errors['name'] = 'กรอกชื่อโต๊ะ ไม่เกิน 60 ตัวอักษร';
     }
+    if (!$seats) {
+        $errors['seats'] = 'จำนวนที่นั่งต้องอยู่ระหว่าง 1–20 ที่';
+    }
+    if (!in_array($state, ['active', 'offline'], true)) {
+        $errors['state'] = 'เลือกสถานะการรับจอง';
+    }
+    if ($errors) {
+        throw new FormError('table', $errors, $values);
+    }
+    $duplicate = new FormError('table', ['name' => 'ชื่อโต๊ะนี้ถูกใช้แล้ว กรุณาตั้งชื่ออื่น'], $values);
     try {
         if ($id) {
             run($db, "UPDATE restaurant_tables SET name = ?, seats = ?, state = ? WHERE id = ? AND state <> 'archived'",
@@ -137,12 +155,12 @@ function update_table(PDO $db, int $id, bool $archive): void
                 ON DUPLICATE KEY UPDATE seats = IF(state = 'archived', VALUES(seats), seats),
                 state = IF(state = 'archived', VALUES(state), state)", [$name, $seats, $state]);
             if ($statement->rowCount() === 0) {
-                throw new UserError('ชื่อโต๊ะนี้ถูกใช้แล้ว');
+                throw $duplicate;
             }
         }
     } catch (PDOException $error) {
         if (($error->errorInfo[1] ?? 0) === 1062) {
-            throw new UserError('ชื่อโต๊ะนี้ถูกใช้แล้ว');
+            throw $duplicate;
         }
         throw $error;
     }
@@ -162,12 +180,47 @@ function save_settings(PDO $db): void
     $weekdays = is_array($_POST['weekdays'] ?? null) ? $_POST['weekdays'] : [];
     $weekdays = array_intersect(array_keys(WEEKDAYS), array_filter($weekdays, 'is_string'));
     $timePattern = '/^(?:[01]\d|2[0-3]):[0-5]\d$/D';
-    if ($name === '' || mb_strlen($name) > 100 || mb_strlen($info) > 500 || !$weekdays
-        || !preg_match($timePattern, $opens) || !preg_match($timePattern, $closes) || !$duration
-        || (strtotime($closes) - strtotime($opens)) < $duration * 60 || $cancelHours === null
-        || !preg_match('/^\d{1,5}(?:\.\d{1,2})?$/D', $deposit)
-        || mb_strlen($address) > 200 || ($phone !== '' && !valid_phone($phone))) {
-        throw new UserError('กรุณาตรวจข้อมูลร้าน เบอร์โทร วันเปิดจอง เวลา ระยะเวลาต่อรอบ และยอดมัดจำ');
+    $errors = [];
+    if ($name === '' || mb_strlen($name) > 100) {
+        $errors['restaurant_name'] = 'กรอกชื่อร้าน ไม่เกิน 100 ตัวอักษร';
+    }
+    if (mb_strlen($info) > 500) {
+        $errors['restaurant_info'] = 'คำอธิบายยาวได้ไม่เกิน 500 ตัวอักษร';
+    }
+    if (mb_strlen($address) > 200) {
+        $errors['address'] = 'ที่อยู่ยาวได้ไม่เกิน 200 ตัวอักษร';
+    }
+    if ($phone !== '' && !valid_phone($phone)) {
+        $errors['phone'] = 'กรอกเบอร์โทร 9–10 หลัก หรือเว้นว่างไว้';
+    }
+    if (!$weekdays) {
+        $errors['weekdays'] = 'เลือกวันเปิดให้บริการอย่างน้อย 1 วัน';
+    }
+    if (!preg_match($timePattern, $opens)) {
+        $errors['opens_at'] = 'กรอกเวลาเปิดให้ถูกต้อง';
+    }
+    if (!preg_match($timePattern, $closes)) {
+        $errors['closes_at'] = 'กรอกเวลาปิดให้ถูกต้อง';
+    }
+    if (!$duration) {
+        $errors['slot_minutes'] = 'ระยะเวลาต่อรอบต้องอยู่ระหว่าง 15–300 นาที';
+    }
+    if (!isset($errors['opens_at']) && !isset($errors['closes_at']) && $duration
+        && (strtotime($closes) - strtotime($opens)) < $duration * 60) {
+        $errors['closes_at'] = 'เวลาปิดต้องหลังเวลาเปิดอย่างน้อย ' . $duration . ' นาที (1 รอบจอง)';
+    }
+    if ($cancelHours === null) {
+        $errors['cancellation_hours'] = 'กรอกจำนวนชั่วโมง 0–72';
+    }
+    if (!preg_match('/^\d{1,5}(?:\.\d{1,2})?$/D', $deposit)) {
+        $errors['deposit'] = 'กรอกยอดมัดจำ 0–99,999.99 บาท';
+    }
+    if ($errors) {
+        $values = array_map(static fn ($value) => is_string($value) ? trim($value) : '',
+            array_intersect_key($_POST, array_flip(['restaurant_name', 'restaurant_info', 'address', 'phone',
+                'opens_at', 'closes_at', 'slot_minutes', 'cancellation_hours', 'deposit'])));
+        $values['weekdays'] = array_map('strval', $weekdays);
+        throw new FormError('settings', $errors, $values);
     }
     run($db, 'UPDATE settings SET restaurant_name = ?, restaurant_info = ?, address = ?, phone = ?, weekdays = ?, opens_at = ?,
         closes_at = ?, slot_minutes = ?, cancellation_hours = ?, deposit = ? WHERE id = 1',

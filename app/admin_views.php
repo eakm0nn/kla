@@ -253,6 +253,9 @@ function table_settings_page(PDO $db): void
     $open = count(array_filter($tables, fn ($table) => $table['state'] === 'active'));
     $visible = $query === '' ? $tables : array_filter($tables, fn ($table) => mb_stripos($table['name'], $query) !== false);
     $showPanel = $editing || $editId === 'new';
+    $feedback = form_feedback('table');
+    $errors = $feedback['errors'];
+    $form = $feedback['values'] !== null ? array_merge($editing ?? [], $feedback['values']) : ($editing ?? []);
     ?>
     <div class="page-title split">
         <div class="page-title"><span class="page-title-icon"><?= icon('table') ?></span>
@@ -300,16 +303,16 @@ function table_settings_page(PDO $db): void
                     <a class="icon-button ghost" href="<?= h(url('admin-tables')) ?>" aria-label="ปิด"><?= icon('x') ?></a></div>
                 <form method="post" class="stack" id="table-form">
                     <?php csrf_field(); hidden('id', $editing['id'] ?? 0); ?>
-                    <label><span>ชื่อโต๊ะ <span class="required">*</span></span><input name="name" required maxlength="60" value="<?= h($editing['name'] ?? '') ?>" placeholder="เช่น โต๊ะ A1"></label>
+                    <label><span>ชื่อโต๊ะ <span class="required">*</span></span><input name="name" required maxlength="60" value="<?= h($form['name'] ?? '') ?>" placeholder="เช่น โต๊ะ A1"<?= field_invalid($errors, 'name') ?>><?= field_error($errors, 'name') ?></label>
                     <div class="field"><span class="field-label">จำนวนที่นั่ง <span class="required">*</span></span>
                         <div class="stepper" data-stepper>
                             <button type="button" class="icon-button" data-step="-1" aria-label="ลดจำนวนที่นั่ง">−</button>
-                            <input type="number" name="seats" required min="1" max="20" value="<?= h($editing['seats'] ?? 2) ?>" aria-label="จำนวนที่นั่ง">
+                            <input type="number" name="seats" required min="1" max="20" value="<?= h($form['seats'] ?? 2) ?>" aria-label="จำนวนที่นั่ง"<?= field_invalid($errors, 'seats') ?>>
                             <button type="button" class="icon-button" data-step="1" aria-label="เพิ่มจำนวนที่นั่ง">+</button>
-                        </div></div>
+                        </div><?= field_error($errors, 'seats') ?></div>
                     <div class="toggle-row"><span><?= icon('calendar') ?>สถานะการรับจอง</span>
                         <label class="switch-label"><?php hidden('state', 'offline'); ?>
-                            <input type="checkbox" name="state" value="active" <?= ($editing['state'] ?? 'active') === 'active' ? 'checked' : '' ?>>
+                            <input type="checkbox" name="state" value="active" <?= ($form['state'] ?? 'active') === 'active' ? 'checked' : '' ?>>
                             <span class="switch-ui" aria-hidden="true"><span></span></span>เปิดจอง</label></div>
                 </form>
                 <div class="edit-actions">
@@ -329,7 +332,11 @@ function restaurant_settings_page(PDO $db, array $settings): void
 {
     $qrs = $db->query('SELECT id, label FROM payment_qrs WHERE archived_at IS NULL ORDER BY id DESC')->fetchAll();
     $activeQr = (int) $settings['active_qr_id'];
-    $days = explode(',', $settings['weekdays']);
+    $feedback = form_feedback('settings');
+    $old = $feedback['values'];
+    $errors = $feedback['errors'];
+    $value = static fn (string $key, $saved): string => (string) ($old[$key] ?? $saved);
+    $days = $old !== null ? ($old['weekdays'] ?? []) : explode(',', $settings['weekdays']);
     ?>
     <?php page_title('gear', 'ตั้งค่าร้านและมัดจำ', 'จัดการข้อมูลร้าน เวลาทำการ การจอง การรับมัดจำ และ QR พร้อมเพย์'); ?>
     <div class="settings-grid">
@@ -340,40 +347,41 @@ function restaurant_settings_page(PDO $db, array $settings): void
                 <div class="store-form">
                     <span class="store-photo" aria-hidden="true"></span>
                     <div class="stack">
-                        <label><span>ชื่อร้าน <span class="required">*</span></span><input name="restaurant_name" required maxlength="100" value="<?= h($settings['restaurant_name']) ?>"></label>
-                        <label>คำอธิบายร้าน (ไม่บังคับ)<textarea name="restaurant_info" rows="2" maxlength="500" data-counter><?= h($settings['restaurant_info']) ?></textarea>
+                        <label><span>ชื่อร้าน <span class="required">*</span></span><input name="restaurant_name" required maxlength="100" value="<?= h($value('restaurant_name', $settings['restaurant_name'])) ?>"<?= field_invalid($errors, 'restaurant_name') ?>><?= field_error($errors, 'restaurant_name') ?></label>
+                        <label>คำอธิบายร้าน (ไม่บังคับ)<textarea name="restaurant_info" rows="2" maxlength="500" data-counter<?= field_invalid($errors, 'restaurant_info') ?>><?= h($value('restaurant_info', $settings['restaurant_info'])) ?></textarea><?= field_error($errors, 'restaurant_info') ?>
                             <small class="counter" data-counter-output>0 / 500</small></label>
                     </div>
                 </div>
                 <div class="field-pair">
-                    <label>ที่อยู่ร้าน<input name="address" maxlength="200" value="<?= h($settings['address']) ?>" placeholder="เช่น ถ.ราชพฤกษ์ กรุงเทพฯ"></label>
-                    <label>เบอร์โทรร้าน<input name="phone" type="tel" inputmode="tel" maxlength="14" value="<?= h(phone_text($settings['phone'])) ?>" placeholder="เช่น 02-123-4567"></label>
+                    <label>ที่อยู่ร้าน<input name="address" maxlength="200" value="<?= h($value('address', $settings['address'])) ?>" placeholder="เช่น ถ.ราชพฤกษ์ กรุงเทพฯ"<?= field_invalid($errors, 'address') ?>><?= field_error($errors, 'address') ?></label>
+                    <label>เบอร์โทรร้าน<input name="phone" type="tel" inputmode="tel" maxlength="14" value="<?= h($value('phone', phone_text($settings['phone']))) ?>" placeholder="เช่น 02-123-4567"<?= field_invalid($errors, 'phone') ?>><?= field_error($errors, 'phone') ?></label>
                 </div>
             </section>
             <section class="panel stack">
                 <h2><?= icon('calendar') ?> เวลาเปิดทำการ</h2>
-                <fieldset class="chip-row">
+                <fieldset class="chip-row<?= isset($errors['weekdays']) ? ' invalid' : '' ?>">
                     <legend>วันเปิดให้บริการ</legend>
                     <?php foreach (WEEKDAYS as $index => $label): ?>
                         <label class="chip"><input type="checkbox" name="weekdays[]" value="<?= $index ?>" <?= in_array((string) $index, $days, true) ? 'checked' : '' ?>><span><?= icon('check') ?><?= h(WEEKDAY_SHORT[$index]) ?></span><span class="sr-only"><?= h($label) ?></span></label>
                     <?php endforeach; ?>
+                    <?= field_error($errors, 'weekdays') ?>
                 </fieldset>
                 <div class="field-pair">
-                    <label>เวลาเปิด<input name="opens_at" type="time" required value="<?= h(clock_time($settings['opens_at'])) ?>"></label>
-                    <label>เวลาปิด<input name="closes_at" type="time" required value="<?= h(clock_time($settings['closes_at'])) ?>"></label>
+                    <label>เวลาเปิด<input name="opens_at" type="time" required value="<?= h($value('opens_at', clock_time($settings['opens_at']))) ?>"<?= field_invalid($errors, 'opens_at') ?>><?= field_error($errors, 'opens_at') ?></label>
+                    <label>เวลาปิด<input name="closes_at" type="time" required value="<?= h($value('closes_at', clock_time($settings['closes_at']))) ?>"<?= field_invalid($errors, 'closes_at') ?>><?= field_error($errors, 'closes_at') ?></label>
                 </div>
             </section>
             <section class="panel stack">
                 <h2><?= icon('clock') ?> การตั้งค่าการจอง</h2>
                 <div class="field-pair">
-                    <label>ระยะเวลาต่อ 1 รอบจอง (นาที)<input name="slot_minutes" type="number" min="15" max="300" required value="<?= h($settings['slot_minutes']) ?>"></label>
-                    <label>ยกเลิกได้ล่วงหน้าอย่างน้อย (ชั่วโมง)<input name="cancellation_hours" type="number" min="0" max="72" required value="<?= h($settings['cancellation_hours']) ?>"></label>
+                    <label>ระยะเวลาต่อ 1 รอบจอง (นาที)<input name="slot_minutes" type="number" min="15" max="300" required value="<?= h($value('slot_minutes', $settings['slot_minutes'])) ?>"<?= field_invalid($errors, 'slot_minutes') ?>><?= field_error($errors, 'slot_minutes') ?></label>
+                    <label>ยกเลิกได้ล่วงหน้าอย่างน้อย (ชั่วโมง)<input name="cancellation_hours" type="number" min="0" max="72" required value="<?= h($value('cancellation_hours', $settings['cancellation_hours'])) ?>"<?= field_invalid($errors, 'cancellation_hours') ?>><?= field_error($errors, 'cancellation_hours') ?></label>
                 </div>
             </section>
             <section class="panel stack">
                 <h2><?= icon('coins') ?> การรับมัดจำ</h2>
                 <label><span>จำนวนเงินมัดจำต่อการจอง <span class="required">*</span></span>
-                    <span class="input-suffix"><input name="deposit" type="number" min="0" max="99999.99" step="0.01" required value="<?= h((float) $settings['deposit']) ?>"><span>บาท</span></span>
+                    <span class="input-suffix"><input name="deposit" type="number" min="0" max="99999.99" step="0.01" required value="<?= h($value('deposit', (float) $settings['deposit'])) ?>"<?= field_invalid($errors, 'deposit') ?>><span>บาท</span></span><?= field_error($errors, 'deposit') ?>
                     <small>กำหนดเป็น 0 ถ้าไม่ต้องการเก็บมัดจำ</small></label>
                 <p class="note-box">ลูกค้า<?= h(cancellation_text($settings)) ?> · ลูกค้าต้องส่งสลิปภายใน <?= HOLD_MINUTES ?> นาทีหลังจอง</p>
             </section>

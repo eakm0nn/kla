@@ -46,6 +46,7 @@ function home_page(PDO $db, array $settings): void
         $tables = available_tables($db, $choice, $start, $end);
     }
     $deposit = (float) $settings['deposit'];
+    $paymentReady = !($deposit > 0 && !$settings['active_qr_id']);
     ?>
     <section class="container home-grid">
         <div class="home-intro">
@@ -86,6 +87,10 @@ function home_page(PDO $db, array $settings): void
                     </div>
                     <span class="muted">พบ <strong class="text-forest"><?= count($tables) ?></strong> โต๊ะที่ว่าง</span>
                 </div>
+                <?php if (!$paymentReady): ?>
+                    <p class="notice info" role="status"><?= icon('info') ?><span>ขณะนี้ร้านยังไม่เปิดรับจองออนไลน์ เพราะยังไม่ได้ตั้งค่าช่องทางชำระมัดจำ<?php if ($settings['phone'] !== ''): ?>
+                        กรุณาโทรจองที่ <a href="tel:<?= h($settings['phone']) ?>"><?= h(phone_text($settings['phone'])) ?></a><?php else: ?> กรุณาติดต่อร้านโดยตรง<?php endif; ?></span></p>
+                <?php endif; ?>
                 <?php if (!$tables): ?>
                     <div class="empty">
                         <?= icon('table', 'empty-icon') ?>
@@ -95,15 +100,19 @@ function home_page(PDO $db, array $settings): void
                 <?php else: ?>
                     <div class="table-grid">
                         <?php foreach ($tables as $table): ?>
+                            <?php if ($paymentReady): ?>
                             <a class="table-card" href="<?= h(url('review', ['table' => $table['id']] + $choice)) ?>"
                                aria-label="<?= h('เลือก' . $table['name'] . ' ' . $table['seats'] . ' ที่นั่ง') ?>">
+                            <?php else: ?>
+                            <div class="table-card disabled">
+                            <?php endif; ?>
                                 <span class="table-photo" aria-hidden="true"></span>
                                 <span class="table-card-body">
                                     <span><strong><?= h($table['name']) ?></strong>
                                         <small><?= icon('users') ?>สูงสุด <?= (int) $table['seats'] ?> คน</small></span>
-                                    <span class="status confirmed">ว่าง</span>
+                                    <?php if ($paymentReady): ?><span class="status confirmed">ว่าง</span><?php else: ?><span class="status none">ยังไม่เปิด</span><?php endif; ?>
                                 </span>
-                            </a>
+                            <?= $paymentReady ? '</a>' : '</div>' ?>
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
@@ -112,7 +121,7 @@ function home_page(PDO $db, array $settings): void
     </section>
     <section class="container facts-strip" aria-label="ข้อมูลก่อนจอง">
         <div><?= icon('calendar') ?><span><strong>ช่วงเวลาการจอง</strong><small>รอบละ <?= (int) $settings['slot_minutes'] ?> นาที · จองล่วงหน้าได้ <?= BOOK_AHEAD_DAYS ?> วัน</small></span></div>
-        <div><?= icon('coins') ?><span><strong>เงินมัดจำ</strong><small><?= $deposit > 0 ? h(money($deposit)) . ' / ต่อการจอง · ชำระผ่าน PromptPay' : 'ไม่มีมัดจำ' ?></small></span></div>
+        <div><?= icon('coins') ?><span><strong>เงินมัดจำ</strong><small><?= $deposit > 0 ? h(money($deposit)) . ' / ต่อการจอง · ' . ($paymentReady ? 'ชำระผ่าน PromptPay' : 'ยังไม่เปิดช่องทางชำระ') : 'ไม่มีมัดจำ' ?></small></span></div>
         <div><?= icon('info') ?><span><strong>นโยบายการยกเลิก</strong><small><?= h(cancellation_text($settings)) ?> · ยกเลิกได้ที่หน้าการจองของฉัน</small></span></div>
     </section>
     <?php
@@ -305,6 +314,13 @@ function booking_page(PDO $db, array $booking, bool $admin): void
         [$id])->fetchAll();
     $latest = $payments[0] ?? null;
     $paying = $status === 'payment_due';
+    $closed = in_array($status, ['cancelled', 'expired', 'no_show'], true);
+    $deposit = (float) $booking['deposit'];
+    $refunded = array_sum(array_map(static fn (array $refund): float => (float) $refund['amount'], $refunds));
+    $refundState = null;
+    if ($closed && $deposit > 0 && $booking['payment_status'] === 'approved') {
+        $refundState = $refunded >= $deposit ? 'refunded' : ($refunded > 0 ? 'partial' : 'waiting');
+    }
     ?>
     <section class="container section stack">
         <div class="page-title plain">
@@ -315,7 +331,11 @@ function booking_page(PDO $db, array $booking, bool $admin): void
             <?php store_card($settings, true); ?>
             <div class="status-card">
                 <div><span>สถานะการจอง</span><?php status_badge($status); ?></div>
-                <div><span>สถานะมัดจำ</span><?php status_badge($booking['payment_status'], PAYMENT_LABELS); ?></div>
+                <div><span>สถานะมัดจำ</span><?php if ($refundState === 'refunded'): ?>
+                    <span class="status approved"><?= icon('check') ?>คืนมัดจำแล้ว</span>
+                <?php elseif ($refundState): ?>
+                    <span class="status pending"><?= icon('hourglass') ?><?= $refundState === 'partial' ? 'คืนมัดจำบางส่วน' : 'รอร้านคืนมัดจำ' ?></span>
+                <?php else: ?><?php status_badge($booking['payment_status'], PAYMENT_LABELS); ?><?php endif; ?></div>
             </div>
         </div>
         <dl class="info-strip">
@@ -367,7 +387,35 @@ function booking_page(PDO $db, array $booking, bool $admin): void
                     </section>
                 <?php else: ?>
                     <section class="panel stack">
-                        <h2>ความคืบหน้า</h2>
+                        <h2><?= $closed ? 'สถานะการจอง' : 'ความคืบหน้า' ?></h2>
+                        <?php if ($closed): ?>
+                            <div class="outcome-box <?= h($status) ?>">
+                                <?= icon($status === 'no_show' ? 'info' : 'x', 'outcome-icon') ?>
+                                <div>
+                                    <?php if ($status === 'cancelled'): ?>
+                                        <strong>การจองนี้ถูกยกเลิกแล้ว</strong>
+                                        <?php if ($booking['cancelled_at']): ?><p>ยกเลิกเมื่อ <?= h(long_date($booking['cancelled_at'])) ?> เวลา <?= h(clock_time($booking['cancelled_at'])) ?> น.</p><?php endif; ?>
+                                    <?php elseif ($status === 'expired'): ?>
+                                        <strong>หมดเวลาชำระมัดจำ</strong>
+                                        <p>ระบบยกเลิกการจองให้อัตโนมัติ เพราะไม่ได้ส่งสลิปภายในเวลาที่กำหนด หากต้องการโต๊ะนี้ กรุณาจองใหม่อีกครั้ง</p>
+                                    <?php else: ?>
+                                        <strong>ร้านบันทึกว่าไม่ได้มาตามนัด</strong>
+                                        <p>หากข้อมูลไม่ถูกต้อง กรุณาติดต่อร้าน<?= $settings['phone'] !== '' ? ' โทร ' . h(phone_text($settings['phone'])) : '' ?></p>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                            <?php if ($refundState === 'waiting'): ?>
+                                <p class="notice info"><?= icon('coins') ?><span><?= $status === 'no_show'
+                                    ? 'การคืนมัดจำ ' . h(money($deposit)) . ' ขึ้นอยู่กับการพิจารณาของร้าน'
+                                    : 'ร้านจะโอนคืนมัดจำ ' . h(money($deposit)) . ' ให้คุณ และบันทึกไว้ในประวัติการคืนเงินด้านล่าง' ?></span></p>
+                            <?php elseif ($refundState === 'partial'): ?>
+                                <p class="notice info"><?= icon('coins') ?><span>ร้านคืนมัดจำแล้ว <?= h(money($refunded)) ?> จากทั้งหมด <?= h(money($deposit)) ?></span></p>
+                            <?php elseif ($refundState === 'refunded'): ?>
+                                <p class="notice success"><?= icon('check') ?><span>ร้านคืนมัดจำ <?= h(money($refunded)) ?> เรียบร้อยแล้ว</span></p>
+                            <?php elseif ($booking['payment_status'] === 'pending'): ?>
+                                <p class="notice info"><?= icon('info') ?><span>สลิปที่ส่งไว้ยังไม่ได้ตรวจ หากโอนเงินแล้ว กรุณาติดต่อร้านเพื่อขอคืนมัดจำ</span></p>
+                            <?php endif; ?>
+                        <?php endif; ?>
                         <?php booking_progress($booking, $status); ?>
                         <?php if ($booking['note']): ?><p class="note-box"><strong>หมายเหตุ:</strong> <?= h($booking['note']) ?></p><?php endif; ?>
                         <?php if ($latest): ?>

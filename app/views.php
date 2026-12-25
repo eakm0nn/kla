@@ -67,7 +67,7 @@ function brand_link(bool $admin = false): void
     <?php
 }
 
-function user_menu(array $user): void
+function user_menu(array $user, int $unread = 0): void
 {
     ?>
     <details class="user-menu">
@@ -79,8 +79,12 @@ function user_menu(array $user): void
             <p><strong><?= h($user['name']) ?></strong><small><?= $user['role'] === 'admin' ? 'ผู้ดูแลร้าน' : 'สมาชิก' ?></small></p>
             <?php if ($user['role'] === 'admin'): ?>
                 <a href="<?= h(url()) ?>"><?= icon('home') ?>ดูหน้าร้าน</a>
+                <a class="compact-only" href="<?= h(url('admin-today')) ?>"><?= icon('list') ?>จัดการร้าน</a>
             <?php else: ?>
+                <a class="compact-only" href="<?= h(url()) ?>"><?= icon('home') ?>หน้าแรก</a>
+                <a class="compact-only" href="<?= h(url() . '#availability') ?>"><?= icon('search') ?>จองโต๊ะ</a>
                 <a href="<?= h(url('mine')) ?>"><?= icon('list') ?>การจองของฉัน</a>
+                <a class="compact-only" href="<?= h(url('notifications')) ?>"><?= icon('bell') ?>การแจ้งเตือน<?php if ($unread): ?><span class="menu-count"><?= $unread > 99 ? '99+' : $unread ?></span><?php endif; ?></a>
             <?php endif; ?>
             <form method="post" action="<?= h(url()) ?>">
                 <?php csrf_field(); ?>
@@ -109,8 +113,8 @@ function layout_start(string $title, array $settings, ?array $user, string $page
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#1f5c45">
         <title><?= h($title) ?> · <?= BRAND ?></title>
-        <link rel="stylesheet" href="assets/site.css?v=11">
-        <script src="assets/site.js?v=11" defer></script>
+        <link rel="stylesheet" href="assets/site.css?v=12">
+        <script src="assets/site.js?v=12" defer></script>
     </head>
     <body class="<?= $adminPage ? 'admin-body' : ($accountPage ? 'account-body' : 'public-body') ?>">
         <a class="skip-link" href="#content">ข้ามไปเนื้อหา</a>
@@ -135,12 +139,10 @@ function layout_start(string $title, array $settings, ?array $user, string $page
                 <?php endif; ?>
                 <div class="header-actions">
                     <?php if ($user): ?>
-                        <?php if ($adminPage): ?>
-                            <a class="icon-button" href="<?= h(url('notifications')) ?>" aria-label="การแจ้งเตือน <?= $unread ?> รายการยังไม่ได้อ่าน">
-                                <?= icon('bell') ?><?php if ($unread): ?><span class="bell-count"><?= $unread > 99 ? '99+' : $unread ?></span><?php endif; ?>
-                            </a>
-                        <?php endif; ?>
-                        <?php user_menu($user); ?>
+                        <a class="icon-button<?= $adminPage ? '' : ' compact-only' ?>" href="<?= h(url('notifications')) ?>" aria-label="การแจ้งเตือน <?= $unread ?> รายการยังไม่ได้อ่าน">
+                            <?= icon('bell') ?><?php if ($unread): ?><span class="bell-count"><?= $unread > 99 ? '99+' : $unread ?></span><?php endif; ?>
+                        </a>
+                        <?php user_menu($user, $unread); ?>
                     <?php else: ?>
                         <a class="button outline small" href="<?= h(url('login', ['next' => $accountNext])) ?>" <?= $page === 'login' ? 'aria-current="page"' : '' ?>>เข้าสู่ระบบ</a>
                         <a class="button primary small" href="<?= h(url('register', ['next' => $accountNext])) ?>" <?= $page === 'register' ? 'aria-current="page"' : '' ?>>สมัครสมาชิก</a>
@@ -237,7 +239,7 @@ function opening_text(array $settings): string
     return $label . ' ' . clock_time($settings['opens_at']) . ' – ' . clock_time($settings['closes_at']) . ' น.';
 }
 
-function notice_page(string $title, string $description): void
+function notice_page(string $title, string $description, string $backUrl = '', string $backLabel = 'กลับหน้าแรก'): void
 {
     ?>
     <section class="container narrow section">
@@ -245,10 +247,26 @@ function notice_page(string $title, string $description): void
             <?= icon('info', 'notice-icon') ?>
             <h1><?= h($title) ?></h1>
             <p class="muted"><?= h($description) ?></p>
-            <div><a class="button outline" href="<?= h(url()) ?>">กลับหน้าแรก</a></div>
+            <div><a class="button outline" href="<?= h($backUrl !== '' ? $backUrl : url()) ?>"><?= h($backLabel) ?></a></div>
         </div>
     </section>
     <?php
+}
+
+function forbidden_page(array $user): never
+{
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    http_response_code(403);
+    $admin = $user['role'] === 'admin';
+    layout_start('ไม่มีสิทธิ์เข้าถึง', $GLOBALS['settings'] ?? [], $user, 'forbidden');
+    notice_page('คุณไม่มีสิทธิ์เข้าถึงหน้านี้',
+        $admin ? 'หน้านี้สำหรับลูกค้าเท่านั้น บัญชีผู้ดูแลร้านจัดการการจองได้จากหน้าจัดการร้าน'
+            : 'หน้านี้สำหรับผู้ดูแลร้านเท่านั้น หากต้องการดูการจองของคุณ ไปที่หน้าการจองของฉัน',
+        url($admin ? 'admin-today' : 'mine'), $admin ? 'ไปหน้าจัดการร้าน' : 'ไปที่การจองของฉัน');
+    layout_end();
+    exit;
 }
 
 function hidden(string $name, mixed $value): void
