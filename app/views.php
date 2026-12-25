@@ -114,8 +114,8 @@ function layout_start(string $title, array $settings, ?array $user, string $page
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#1f5c45">
         <title><?= h($title) ?> · <?= BRAND ?></title>
-        <link rel="stylesheet" href="assets/site.css?v=13">
-        <script src="assets/site.js?v=13" defer></script>
+        <link rel="stylesheet" href="assets/site.css?v=14">
+        <script src="assets/site.js?v=14" defer></script>
     </head>
     <body class="<?= $adminPage ? 'admin-body' : ($accountPage ? 'account-body' : 'public-body') ?>">
         <a class="skip-link" href="#content">ข้ามไปเนื้อหา</a>
